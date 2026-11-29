@@ -6356,6 +6356,40 @@ function start(){
   setInterval(tick, 1000);
 }
 start();
+// 地球儀や地図の「外側の空いているところ」でホイールを回したときは、
+// 拡大縮小に使わず、ページのスクロールにまかせる
+(function(){
+  const wrap = $('mapWrap');
+  if (!wrap) return;
+  const EDGE = 85.0511287798066;   // 平面地図で描ける南北のはし
+  let passTill = 0;                // 続けて回している間は、そのまま送りつづける
+  wrap.addEventListener('wheel', function(e){
+    let outside = false;
+    try{
+      const r = wrap.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      if (globeOn){
+        // 地球の丸の外かどうか(描くときと同じ式で中心と半径を出す)
+        const inset = leftPanelInset();
+        const W = wrap.clientWidth, H = wrap.clientHeight;
+        const cx = inset + (W - inset) / 2, cy = H / 2;
+        const R = Math.max(14, (Math.min(W - inset, H) / 2 - 18) * globeView.scale);
+        outside = Math.hypot(x - cx, y - cy) > R;
+      } else if (map){
+        // 世界の北のはしより上、南のはしより下かどうか。
+        // 横は世界をくり返して描いているので、見ない。
+        const top = map.latLngToContainerPoint([EDGE, 0]).y;
+        const bot = map.latLngToContainerPoint([-EDGE, 0]).y;
+        outside = (y < Math.min(top, bot) || y > Math.max(top, bot));
+      }
+    }catch(err){ outside = false; }
+    const t = e.timeStamp || Date.now();
+    if (outside || t < passTill){
+      passTill = t + 250;
+      e.stopPropagation();   // ズームの処理まで届かせない(ページは普通に動く)
+    }
+  }, true);
+})();
 try{ if(window.self===window.top){ var __bl=document.getElementById('blogLink'); if(__bl) __bl.classList.add('on'); } }catch(e){}
 </script>
 </body>
