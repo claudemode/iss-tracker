@@ -1709,7 +1709,7 @@ function saveSettings(){
   try{
     localStorage.setItem(STORE_KEY, JSON.stringify({
       country: $('country').value, region: $('region').value, city: $('city').value,
-      base: base,
+      base: base, baseGps: baseFromGps,
       lang: LANG, moveMode: moveMode, track: $('showTrack').checked, foot: $('showFoot').checked,
       viewMode: viewMode, globeScale: globeView.scale, cities: $('showCities').checked,
       placeMemo: placeMemo, folds: foldState(), orbitLog: orbitLog
@@ -1721,6 +1721,7 @@ function loadSettings(){
     const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
     if (!s) return;
     if (s.base && isFinite(s.base.lat) && isFinite(s.base.lon)) base = s.base;
+    if (typeof s.baseGps === 'boolean') baseFromGps = s.baseGps;
     if (s.placeMemo && typeof s.placeMemo === 'object') placeMemo = s.placeMemo;
     if (Array.isArray(s.orbitLog)) orbitLog = s.orbitLog.filter(o => o && isFinite(o.e) && isFinite(o.a)).slice(-40);
     if (s.folds && typeof s.folds === 'object') applyFoldState(s.folds);
@@ -4312,7 +4313,9 @@ function applyLang(){
     fillRegions(+ci, false);
     if (ri !== null && $('region').querySelector('option[value="'+ri+'"]')){ $('region').value = ri; fillJpCities(+ri); }
     if (mi !== null && $('city').querySelector('option[value="'+mi+'"]')) $('city').value = mi;
-    applyPlaceSelection();
+    // 「現在地を使う」で決めた基準のときは、選択欄の都市で上書きしない。
+    // この関数の中では base という名前を別の意味で使っているので、外の関数にまかせる。
+    if (!reuseGpsBase()) applyPlaceSelection();
   }
   if (latest) render(latest);
   renderPasses(); updateTimeLabel(); tick(); drawGlobe(); drawCitiesFlat();
@@ -6212,7 +6215,20 @@ function fillJpCities(pi){
   opt(city, pref.cities, c => LANG === 'ja' ? c.ja : c.en);
 }
 // いま選ばれている場所を base に反映する
+// 「現在地を使う」で決めた基準かどうか。都市を選び直したら false に戻る。
+// これを覚えておかないと、次に開いたときに選択欄の都市の座標で上書きされてしまう。
+let baseFromGps = false;
+
+// 「現在地」で決めた基準をそのまま使い直す。使ったら true を返す。
+// 言語を切り替えたときなど、選択欄の都市で上書きされないようにするため。
+function reuseGpsBase(){
+  if (!baseFromGps || !base || !isFinite(base.lat) || !isFinite(base.lon)) return false;
+  setBase({name: T('hereNow'), lat: base.lat, lon: base.lon});
+  return true;
+}
+
 function applyPlaceSelection(){
+  baseFromGps = false;
   const ci = +$('country').value;
   if (ci === japanIndex()){
     const pi = +$('region').value || 0, mi = +$('city').value || 0;
@@ -6226,32 +6242,36 @@ function applyPlaceSelection(){
   }
 }
 // 緯度経度から、いちばん近い場所を選び直す(現在地ボタン用)
+// 以前は「緯度20〜46度、経度122〜154度なら日本」という四角で判定していたが、
+// この四角にはソウルや釜山、ウラジオストクまで入ってしまい、そこで現在地を使うと
+// 日本の自治体が選ばれていた。いまは日本の市区町村と世界の都市を
+// 同じ距離のものさしで比べて、本当にいちばん近いほうを選ぶ。
 function selectNearest(lat, lon){
-  const jd = japanData();
-  if (lat > 20 && lat < 46 && lon > 122 && lon < 154){
-    let best = null;
-    jd.forEach((p, pi) => p.cities.forEach((c, mi) => {
-      const d = haversineKm(lat, lon, c.lat, c.lon);
-      if (!best || d < best.d) best = {d: d, pi: pi, mi: mi};
-    }));
-    if (best){
-      $('country').value = String(japanIndex());
-      fillRegions(japanIndex(), false);
-      $('region').value = String(best.pi);
-      fillJpCities(best.pi);
-      $('city').value = String(best.mi);
-      return true;
-    }
-  }
-  let best = null;
-  citiesByCountry().forEach((list, ci) => list.forEach((c, i) => {
+  let bestJp = null;
+  japanData().forEach((p, pi) => p.cities.forEach((c, mi) => {
     const d = haversineKm(lat, lon, c.lat, c.lon);
-    if (!best || d < best.d) best = {d: d, ci: ci, i: i};
+    if (!bestJp || d < bestJp.d) bestJp = {d: d, pi: pi, mi: mi};
   }));
-  if (best){
-    $('country').value = String(best.ci);
-    fillRegions(best.ci, false);
-    $('city').value = String(best.i);
+  let bestW = null;
+  citiesByCountry().forEach((list, ci) => {
+    if (ci === japanIndex()) return;      // 日本は上の市区町村のほうで見ている
+    list.forEach((c, i) => {
+      const d = haversineKm(lat, lon, c.lat, c.lon);
+      if (!bestW || d < bestW.d) bestW = {d: d, ci: ci, i: i};
+    });
+  });
+  if (bestJp && (!bestW || bestJp.d <= bestW.d)){
+    $('country').value = String(japanIndex());
+    fillRegions(japanIndex(), false);
+    $('region').value = String(bestJp.pi);
+    fillJpCities(bestJp.pi);
+    $('city').value = String(bestJp.mi);
+    return true;
+  }
+  if (bestW){
+    $('country').value = String(bestW.ci);
+    fillRegions(bestW.ci, false);
+    $('city').value = String(bestW.i);
     return true;
   }
   return false;
@@ -6373,6 +6393,8 @@ function useGps(){
     const la = pos.coords.latitude, lo = pos.coords.longitude;
     selectNearest(la, lo);   // 選択欄を合わせるだけ。ここで基準地点まで変えると、下の行と二重に計算してしまう
     // 選び直した場所ではなく、実際の現在地を基準にする
+    baseFromGps = true;   // 先に立てる。setBase の中で保存するので、後ろだと保存に入らない
+    // 次に開いたときも、都市の座標で上書きしないようにする
     setBase({name: T('hereNow'), lat: la, lon: lo});
   }, () => {
     alert(T('geoFail'));
@@ -6401,7 +6423,10 @@ function start(){
   // 保存されていた「基準の場所」を画面に反映
   // 場所の選択を組み立てる(保存があればそれを、無ければ静岡市葵区)
   fillCountries();
-  const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch(e){ return null; } })();
+  // ここで localStorage をもう一度読んではいけない。
+  // 上の setMoveMode() が保存をやり直しており、そのときは国の選択欄がまだ空なので、
+  // 国・都道府県・市区町村が空で上書きされてしまう。先に読んだ文字列のほうを使う。
+  const saved = (() => { try { return JSON.parse(savedSetting || 'null'); } catch(e){ return null; } })();
   let ok = false;
   if (saved && saved.country !== undefined && $('country').querySelector('option[value="' + saved.country + '"]')){
     $('country').value = saved.country;
@@ -6422,7 +6447,11 @@ function start(){
       setJapanCapital();
     }
   }
-  applyPlaceSelection();
+  if (ok && baseFromGps && base && isFinite(base.lat) && isFinite(base.lon)){
+    setBase({name: T('hereNow'), lat: base.lat, lon: base.lon});   // 現在地はそのまま使う
+  } else {
+    applyPlaceSelection();
+  }
   rememberPlace();
   initMap();
   setupEvents();
