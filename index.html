@@ -1412,6 +1412,9 @@ function bearingDeg(lat1, lon1, lat2, lon2){
 }
 // 16方位(北、北北東、北東、…)で表す
 function directionName(b){ return T('dirs')[Math.round(b / 22.5) % 16]; }
+// 方角の数字。359.7度は四捨五入すると360度になるが、360度と0度は同じ向きなので
+// 0〜359 に収める。真上のときに「北(0°)」「北(360°)」と揺れるのを防ぐ。
+function degText(b){ return String(((Math.round(b) % 360) + 360) % 360); }
 
 // 地上の2点間ではなく、立っている場所からISSまでの「まっすぐな距離」
 function slantKm(groundKm, altKm){
@@ -1544,8 +1547,11 @@ function findVisiblePasses(S, satrec, latDeg, lonDeg, startMs, hours, opts, myId
     let pk = pts[0];
     pts.forEach(p => { if (p.el > pk.el) pk = p; });
     cur.first = pts[0]; cur.last = pts[pts.length - 1]; cur.peak = pk;
-    cur.start = cur.first.t; cur.end = cur.last.t;
-    cur.durationSec = (cur.end - cur.start) / 1000 + stepSec;
+    // 本当に出入りする時刻は、とらえた点の前後 stepSec のあいだにある。
+    // その真ん中を取ると、始まり・終わり・続く時間の3つが食いちがわない。
+    const half = stepSec * 500;
+    cur.start = cur.first.t - half; cur.end = cur.last.t + half;
+    cur.durationSec = (cur.end - cur.start) / 1000;
     cur.endReason = reason;
     passes.push(cur); cur = null;
   };
@@ -5175,14 +5181,14 @@ function showGhostCard(x, y){
   html += row(T('speed'), fmtNum(a.vel, 0) + ' km/h');
   html += row(T('perSecLab'), T('perSecVal', {v: fmtNum(a.vel / 3600, 1)}));
   if (d.heading !== null)
-    html += row(T('heading'), directionName(d.heading) + ' (' + Math.round(d.heading) + '\u00B0)');
+    html += row(T('heading'), directionName(d.heading) + ' (' + degText(d.heading) + '\u00B0)');
   html += row(T('dayNight'), visibilityText(a.vis, a.lon, d.t));
   html += row(T('ghostGround'), groundName(a.lat, a.lon));
   html += '<hr>';
   html += '<div class="r"><span>' + T('toPlace', {p: base.name || T('legBase')}) + '</span><span></span></div>';
   html += row(T('straightDist'), fmtNum(d.straight, 0) + ' km');
   html += row(T('groundDist'), fmtNum(d.ground, 0) + ' km');
-  html += row(T('dirTo'), directionName(d.az) + ' (' + Math.round(d.az) + '\u00B0)');
+  html += row(T('dirTo'), directionName(d.az) + ' (' + degText(d.az) + '\u00B0)');
   html += row(T('skyNow'), T('elevShort', {d: Math.max(0, Math.round(d.el))}));
   html += distNote();
   card.innerHTML = html;
@@ -5306,7 +5312,7 @@ function showIssCard(x, y){
   html += row(T('altitude'), fmtNum(latest.alt, 1) + ' km');
   html += row(T('speed'), fmtNum(latest.vel, 0) + ' km/h');
   html += row(T('perSecLab'), T('perSecVal', {v: fmtNum(latest.vel / 3600, 1)}));
-  if (d) html += row(T('heading'), directionName(d.heading) + ' (' + Math.round(d.heading) + '°)');
+  if (d) html += row(T('heading'), directionName(d.heading) + ' (' + degText(d.heading) + '°)');
   html += row(T('dayNight'), visibilityText(latest.vis, latest.lon,
     latest.timestamp ? latest.timestamp * 1000 : realNow()));
   html += row(T('groundNow'), groundName(latest.lat, latest.lon));
@@ -5496,10 +5502,15 @@ function buildPassPath(p){
   const step = 15000;                       // 15秒ごと
   const lead = 900000;                      // 前後15分ぶんは細い線にして、進む向きを見せる
   const pts = [];
-  for (let t = p.start - lead; t <= p.end + lead; t += step){
+  const add = t => {
     const g = computeLocal(t);
     if (g) pts.push({t: t, lat: g.lat, lon: g.lon, inside: (t >= p.start && t <= p.end)});
-  }
+  };
+  for (let t = p.start - lead; t <= p.end + lead; t += step) add(t);
+  // 15秒きざみだけでは、始まり・いちばん高い所・終わりがきざみの間に落ちるので、
+  // 線がそこで最大15秒ぶん途切れる。その3つの時刻も点に加え、時刻の順に並べ直す。
+  [p.start, p.peak.t, p.end].forEach(add);
+  pts.sort((x, y) => x.t - y.t);
   const at = ms => { const g = computeLocal(ms); return g ? {lat: g.lat, lon: g.lon, foot: g.foot} : null; };
   const peak = at(p.peak.t);
   if (peak) peak.label = fmtHm(p.peak.t);          // 分身のそばに出す時刻
@@ -5868,7 +5879,7 @@ function updateRelative(){
   const bearing = bearingDeg(base.lat, base.lon, latest.lat, latest.lon);
   // 表示するのは「自分からISSまでのまっすぐな距離」。高さがあるぶん、地上の距離とは違う。
   $('dist').textContent = fmtNum(slantKm(dist, latest.alt != null ? latest.alt : 420), 0) + ' km';
-  $('dir').textContent = directionName(bearing) + '(' + Math.round(bearing) + '°)';
+  $('dir').textContent = directionName(bearing) + '(' + degText(bearing) + '°)';
 
   if (prevDist !== null && Math.abs(dist - prevDist) > 0.5){
     $('trend').textContent = dist < prevDist ? T('approaching') : T('receding');
