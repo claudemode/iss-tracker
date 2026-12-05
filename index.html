@@ -1011,7 +1011,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .pass .ps{font-size:.76rem;color:var(--sub)}
   .q{font-size:.72rem;padding:1px 8px;border-radius:999px;background:rgba(56,189,248,.15);color:var(--accent);margin-left:6px;white-space:nowrap}
   #skyWrap{margin-top:8px;text-align:center;display:none}
-  #skyChart{width:100%;max-width:260px;height:auto}
+  #skyChart{width:100%;max-width:260px;height:auto;overflow:visible}
   #skyChart .ring{fill:none;stroke:var(--line);stroke-width:1}
   #skyChart .lbl{fill:var(--sub);font-size:11px;text-anchor:middle}
   #skyChart .path{fill:none;stroke:var(--accent);stroke-width:2.5}
@@ -1126,7 +1126,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   /* tap target: language select at least 44px on touch/narrow screens (placed last so it wins) */
   @media (pointer:coarse),(max-width:600px){
     header>select{min-height:44px;padding:2px 8px!important;font-size:16px!important;max-width:120px}
-    #blogLink{min-height:44px;display:inline-flex;align-items:center}
+    #blogLink.on{min-height:44px;display:inline-flex;align-items:center}
     #gpsBtn{min-width:44px}
   }
   </style>
@@ -4274,7 +4274,7 @@ function applyLang(){
   });
   const h1 = document.querySelector('h1[data-t="title"]');
   if (h1) h1.innerHTML = T('title').replace(/\s*[(（][^)）]*[)）]/, '<span class="wideOnly">$&</span>');
-  document.title = T('title').replace(/^[^ ]+ /, '');
+  document.title = T('title');
   COUNTRY_ORDER = null; LABELS = null;
   const ci = $('country') ? $('country').value : null;
   const ri = $('region') ? $('region').value : null;
@@ -5382,11 +5382,13 @@ function computePasses(){
     passes = findVisiblePasses(satellite, satrec, base.lat, base.lon, realNow(), PASS_DAYS * 24,
                                {maxPasses: 5, stepSec: 10});
     passState = passes.length ? 'ok' : 'none';
-    selectedPass = -1;
   }catch(e){
     passes = []; passState = 'error';
   }
+  // 選び直しになるので、前に選んでいた通過の線と分身も消しておく
+  selectedPass = -1; passPath = null; ghostScreen = null;
   renderPasses();
+  drawPassPath(); drawGlobe();
 }
 
 function updateNextBig(){
@@ -5504,8 +5506,9 @@ function showSky(i){
   let s = '';
   [R, R * 2 / 3, R / 3].forEach(r => { s += '<circle class="ring" cx="100" cy="100" r="' + r.toFixed(1) + '"/>'; });
   s += '<line class="ring" x1="100" y1="20" x2="100" y2="180"/><line class="ring" x1="20" y1="100" x2="180" y2="100"/>';
-  s += '<text class="lbl" x="100" y="13">北</text><text class="lbl" x="11" y="104">東</text>' +
-       '<text class="lbl" x="100" y="196">南</text><text class="lbl" x="189" y="104">西</text>';
+  const d4 = T('dirs');   // 北・東・南・西。空を見上げた図なので東が左、西が右
+  s += '<text class="lbl" x="100" y="13">' + d4[0] + '</text><text class="lbl" x="11" y="104">' + d4[4] + '</text>' +
+       '<text class="lbl" x="100" y="196">' + d4[8] + '</text><text class="lbl" x="189" y="104">' + d4[12] + '</text>';
   s += '<polyline class="path" points="' + p.pts.map(q => xy(q.az, q.el).map(v => v.toFixed(1)).join(',')).join(' ') + '"/>';
   // いちばん高くなる点は紫。地図に出る「分身」と同じ色にして、
   // 黄色の「基準の場所」と見分けられるようにしてある。
@@ -5746,7 +5749,7 @@ function applyData(d){
   lastOkAt = Date.now();
   hideDiag();
   const loc = computeLocal(d.timestamp * 1000);
-  drift = loc ? haversineKm(loc.lat, loc.lon, d.lat, d.lon) : null;   // 手元計算とAPIのずれ
+  drift = (loc && isFinite(d.lat) && isFinite(d.lon)) ? haversineKm(loc.lat, loc.lon, d.lat, d.lon) : null;   // 手元計算とAPIのずれ
   if (!loc) render(d);        // 軌道データがまだ無いときはAPIの値をそのまま出す
 }
 
@@ -5882,7 +5885,7 @@ function tick(){
   }
   const sec = Math.round((Date.now() - lastOkAt) / 1000);
   ago.textContent = (latest && latest.source === 'local')
-    ? (drift != null ? T('computedDrift', {v: drift.toFixed(1)}) : T('computedHere'))
+    ? (drift != null && isFinite(drift) ? T('computedDrift', {v: drift.toFixed(1)}) : T('computedHere'))
     : T('agoUpdated', {n: sec});
   if (sec <= Math.max(15, intervalMs / 1000 * 3)){
     dot.className = 'dot live';
@@ -6008,7 +6011,7 @@ function updateViewSwap(){
   const toFlat = globeOn;                         // いま地球儀なら、押すと平面地図
   b.classList.toggle('ico-map', toFlat);      // いま地球儀なら「地図」の絵
   b.classList.toggle('ico-globe', !toFlat);
-  const label = T(toFlat ? 'vFlat' : 'vGlobe').replace(/^[^ ]+ /, '');
+  const label = T(toFlat ? 'vFlat' : 'vGlobe');
   b.setAttribute('aria-label', label); b.setAttribute('data-tip', label);
 }
 
@@ -6312,15 +6315,17 @@ function start(){
   // 保存が無ければ、ブラウザの言語に合わせる
   // 言語の選択欄を組み立て、保存が無ければブラウザの言語に合わせる
   $('lang').innerHTML = LANGS.map(l => '<option value="' + l.c + '">' + l.n + '</option>').join('');
-  try {
-    if (!localStorage.getItem(STORE_KEY)){
-      const nav = (navigator.language || 'en').toLowerCase();
-      let want = nav.slice(0, 2);
-      // 台湾・香港・マカオ向けの指定なら、繁体字にする
-      if (want === 'zh' && /(^zh-(tw|hk|mo))|hant/.test(nav)) want = 'zht';
-      LANG = LANGS.some(l => l.c === want) ? want : 'en';
-    }
-  } catch(e){}
+  // 保存が使えない環境(プライベート画面や、よそのページに埋められたとき)でも
+  // 言語の自動判別が働くように、読み出しだけを別にしてある
+  let savedSetting = null;
+  try { savedSetting = localStorage.getItem(STORE_KEY); } catch(e){}
+  if (!savedSetting){
+    const nav = (navigator.language || 'en').toLowerCase();
+    let want = nav.slice(0, 2);
+    // 台湾・香港・マカオ向けの指定なら、繁体字にする
+    if (want === 'zh' && /(^zh-(tw|hk|mo))|hant/.test(nav)) want = 'zht';
+    LANG = LANGS.some(l => l.c === want) ? want : 'en';
+  }
   $('lang').value = LANG;
   setMoveMode(moveMode);
   // 保存されていた「基準の場所」を画面に反映
