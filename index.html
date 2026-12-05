@@ -5377,6 +5377,22 @@ function hideDiag(){
 }
 
 /* ---------- 次に見える時間(軌道データを取って計算) ---------- */
+// 軌道データは「読めた」だけでは当てにならない。元期と今の時刻で実際に計算してみて、
+// 位置と速度がまともな数字(有限の値)になるか確かめる。壊れたものを採ってしまうと、
+// あとの描画で例外が出て、画面の更新そのものが止まってしまう。
+function tleUsable(rec, epochMs, nowMs){
+  const ok = (ms) => {
+    try{
+      const pv = satellite.propagate(rec, new Date(ms));
+      if (!pv || !pv.position || !pv.velocity) return false;
+      const v = [pv.position.x, pv.position.y, pv.position.z,
+                 pv.velocity.x, pv.velocity.y, pv.velocity.z];
+      return v.every(x => typeof x === 'number' && isFinite(x));
+    }catch(e){ return false; }
+  };
+  return ok(nowMs) && (!epochMs || !isFinite(epochMs) || ok(epochMs));
+}
+
 async function loadTle(){
   if (tleLoading) return;
   tleLoading = true;
@@ -5388,8 +5404,11 @@ async function loadTle(){
     const rec = satellite.twoline2satrec(l1, l2);
     if (rec.error) throw new Error('TLEが読めません');
     const t0 = realNow();
+    const epochMs = tleEpochMs(l1);
+    // 読めただけでは当てにならない。実際に位置と速度を出してみて確かめる
+    if (!tleUsable(rec, epochMs, t0)) throw new Error('TLEの中身が計算できません');
     const before = recSnapshot(satrec, t0);        // 古いデータでの高さ・方角
-    tle = {l1: l1, l2: l2, epochMs: tleEpochMs(l1)};
+    tle = {l1: l1, l2: l2, epochMs: epochMs};
     satrec = rec;
     noteDataFix(before, recSnapshot(rec, t0));     // どれだけ直ったか
     noteOrbitLog(rec, tle.epochMs);                // 軌道修正を見つけるための記録
@@ -5789,8 +5808,24 @@ function applyData(d){
 }
 
 // 画面の更新(選んだ早さで回す)
+// 軌道データが無いうちに時間をずらすと、画面は今の位置のままなのに
+// 「○時間後を表示中」とだけ出て、今のISSを未来の姿だと読み違えてしまう。
+// そこで、軌道データがそろうまでは時間の操作をできないようにする。
+function updateTimeControls(){
+  const ready = !!satrec;
+  ['timeSlider', 'timeSpeed', 'timeNow'].forEach(id => {
+    const el = $(id); if (el) el.disabled = !ready;
+  });
+  if (!ready && (timeOffset !== 0 || timeSpeed !== 1)){
+    timeOffset = 0; timeSpeed = 1; lastRealT = Date.now(); trackCenter = null;
+    const sp = $('timeSpeed'); if (sp) sp.value = '1';
+    const sl = $('timeSlider'); if (sl) sl.value = '0';
+  }
+}
+
 function displayLoop(){
   clearTimeout(dispTimer);
+  updateTimeControls();
   const nowReal = Date.now();
   const dt = Math.min(2000, nowReal - lastRealT);   // タブを離れていた分は進めない
   lastRealT = nowReal;
