@@ -1167,7 +1167,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
       <div id="passList"></div>
       <div id="passDetail" class="note" style="display:none;margin-top:6px;padding:8px 10px;background:var(--panel2);border-radius:8px"></div>
       <div id="skyWrap">
-        <svg id="skyChart" viewBox="0 0 200 200" role="img" aria-label="空の中をISSが動く道すじの図"></svg>
+        <svg id="skyChart" viewBox="0 0 200 200" role="img" data-ta="aria-label:skyAria" aria-label="空の中をISSが動く道すじの図"></svg>
         <div class="note"><span data-t="skyFig">空を見上げた図です(上が北、左が東)。</span><span style="color:var(--ok)">●</span><span data-t="rises">出てくる場所</span> <span style="color:var(--bad)">●</span><span data-t="sets">消える場所</span> <span style="color:var(--ghost)">●</span><span data-t="peaks">いちばん高い場所</span></div>
       </div>
       <p class="note" data-t="passCond">「見える」の条件: ISSが空の高さ10°以上にいて、ISSに日が当たっていて、地上が暗い(日没後・日の出前)とき。天気(雲)は考えていません。数日先の予報ほど、時刻が数十秒ずれることがあります。</p>
@@ -1412,6 +1412,9 @@ function bearingDeg(lat1, lon1, lat2, lon2){
 }
 // 16方位(北、北北東、北東、…)で表す
 function directionName(b){ return T('dirs')[Math.round(b / 22.5) % 16]; }
+// 方角の数字。359.7度は四捨五入すると360度になるが、360度と0度は同じ向きなので
+// 0〜359 に収める。真上のときに「北(0°)」「北(360°)」と揺れるのを防ぐ。
+function degText(b){ return String(((Math.round(b) % 360) + 360) % 360); }
 
 // 地上の2点間ではなく、立っている場所からISSまでの「まっすぐな距離」
 function slantKm(groundKm, altKm){
@@ -1544,8 +1547,11 @@ function findVisiblePasses(S, satrec, latDeg, lonDeg, startMs, hours, opts, myId
     let pk = pts[0];
     pts.forEach(p => { if (p.el > pk.el) pk = p; });
     cur.first = pts[0]; cur.last = pts[pts.length - 1]; cur.peak = pk;
-    cur.start = cur.first.t; cur.end = cur.last.t;
-    cur.durationSec = (cur.end - cur.start) / 1000 + stepSec;
+    // 本当に出入りする時刻は、とらえた点の前後 stepSec のあいだにある。
+    // その真ん中を取ると、始まり・終わり・続く時間の3つが食いちがわない。
+    const half = stepSec * 500;
+    cur.start = cur.first.t - half; cur.end = cur.last.t + half;
+    cur.durationSec = (cur.end - cur.start) / 1000;
     cur.endReason = reason;
     passes.push(cur); cur = null;
   };
@@ -1755,21 +1761,21 @@ function httpGetJson(url){
       x.onload = () => {
         if (x.status < 200 || x.status >= 300){ reject(new Error('HTTP ' + x.status)); return; }
         try{ netWay = 'XMLHttpRequest'; resolve(JSON.parse(x.responseText)); }
-        catch(e){ reject(new Error('応答を読み取れません')); }
+        catch(e){ reject(new Error(T('errRead'))); }
       };
       x.onerror = () => reject(new Error(why));
-      x.ontimeout = () => reject(new Error('時間切れ(12秒)'));
+      x.ontimeout = () => reject(new Error(T('errTimeout', {s: 12})));
       try{ x.send(); }catch(e){ reject(new Error(why)); }
     };
     let ctl = null, to = null;
     try{ ctl = new AbortController(); to = setTimeout(() => ctl.abort(), 12000); }catch(e){}
-    if (typeof fetch !== 'function'){ tryXhr('このブラウザは fetch を使えません'); return; }
+    if (typeof fetch !== 'function'){ tryXhr(T('errNoFetch')); return; }
     fetch(url, ctl ? {cache:'no-store', signal: ctl.signal} : {cache:'no-store'})
       .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
       .then(j => { if (to) clearTimeout(to); netWay = netWay || 'fetch'; resolve(j); })
       .catch(err => {
         if (to) clearTimeout(to);
-        const msg = (err && err.name === 'AbortError') ? '時間切れ(12秒)' : (err && err.message) || String(err);
+        const msg = (err && err.name === 'AbortError') ? T('errTimeout', {s: 12}) : (err && err.message) || String(err);
         if (/^HTTP /.test(msg)){ reject(new Error(msg)); return; }   // サーバーの応答なので再試行しない
         tryXhr(msg);
       });
@@ -2173,6 +2179,13 @@ function T(k, vars){
 }
 
 I18N.ja = {
+errRead:'応答を読み取れません',
+errTimeout:'時間切れ({s}秒)',
+errNoFetch:'このブラウザは fetch を使えません',
+errNoTle:'軌道データがありません',
+errBadTle:'軌道データが読めません',
+errCalcTle:'軌道データで計算できません',
+skyAria:'空の中をISSが動く道すじの図',
 blogLink:'くわしい説明（ブログ記事）',
 issName:'国際宇宙ステーション',
 heading:'進行方角',
@@ -2254,6 +2267,13 @@ geoNone:'この端末では現在地を使えません。', geoFail:'現在地�
 dateFmt:'{m}/{d}({w}) {h}:{i}'
 };
 I18N.en = {
+errRead:'Could not read the response',
+errTimeout:'Timed out ({s} s)',
+errNoFetch:'This browser cannot use fetch',
+errNoTle:'No orbit data',
+errBadTle:'Orbit data could not be read',
+errCalcTle:'Orbit data cannot be used for calculation',
+skyAria:'Chart of the ISS path across the sky',
 blogLink:'About this page (Japanese blog)',
 issName:'International Space Station',
 heading:'Heading',
@@ -2336,6 +2356,14 @@ dateFmt:'{w} {m}/{d} {h}:{i}'
 };
 
 I18N.zh = {
+errRead:'无法读取响应',
+errTimeout:'超时（{s}秒）',
+errNoFetch:'此浏览器无法使用 fetch',
+errNoTle:'没有轨道数据',
+errBadTle:'无法读取轨道数据',
+errCalcTle:'轨道数据无法用于计算',
+skyAria:'ISS 在天空中移动路径的图',
+blogLink:'本页的详细说明（日文博客）',
 issName:'国际空间站',
 heading:'前进方向',
 fixOrbit:'轨道修正',
@@ -2412,6 +2440,14 @@ geoNone:'此设备无法提供当前位置。', geoFail:'无法获取当前位�
 dateFmt:'{m}/{d}({w}) {h}:{i}'
 };
 I18N.zht = {
+errRead:'無法讀取回應',
+errTimeout:'逾時（{s}秒）',
+errNoFetch:'此瀏覽器無法使用 fetch',
+errNoTle:'沒有軌道資料',
+errBadTle:'無法讀取軌道資料',
+errCalcTle:'軌道資料無法用於計算',
+skyAria:'ISS 在天空中移動路徑的圖',
+blogLink:'本頁的詳細說明（日文部落格）',
 issName:'國際太空站',
 heading:'前進方向',
 fixOrbit:'軌道修正',
@@ -2488,6 +2524,14 @@ geoNone:'此裝置無法提供當前位置。', geoFail:'無法獲取當前位�
 dateFmt:'{m}/{d}({w}) {h}:{i}'
 };
 I18N.ko = {
+errRead:'응답을 읽을 수 없습니다',
+errTimeout:'시간 초과({s}초)',
+errNoFetch:'이 브라우저는 fetch를 사용할 수 없습니다',
+errNoTle:'궤도 데이터가 없습니다',
+errBadTle:'궤도 데이터를 읽을 수 없습니다',
+errCalcTle:'궤도 데이터로 계산할 수 없습니다',
+skyAria:'ISS가 하늘을 지나는 경로 그림',
+blogLink:'이 페이지에 대한 설명 (일본어 블로그)',
 issName:'국제우주정거장',
 heading:'진행 방향',
 fixOrbit:'궤도 수정',
@@ -2566,6 +2610,14 @@ geoNone:'이 기기에서는 현재 위치를 쓸 수 없습니다.', geoFail:'�
 dateFmt:'{m}/{d}({w}) {h}:{i}'
 };
 I18N.es = {
+errRead:'No se pudo leer la respuesta',
+errTimeout:'Tiempo agotado ({s} s)',
+errNoFetch:'Este navegador no puede usar fetch',
+errNoTle:'No hay datos de órbita',
+errBadTle:'No se pudieron leer los datos de órbita',
+errCalcTle:'Los datos de órbita no permiten calcular',
+skyAria:'Gráfico del recorrido de la ISS por el cielo',
+blogLink:'Sobre esta página (blog en japonés)',
 issName:'Estación Espacial Internacional',
 heading:'Rumbo',
 fixOrbit:'Corrección de órbita',
@@ -2647,6 +2699,14 @@ geoNone:'Este dispositivo no puede dar tu ubicación.', geoFail:'No se pudo obte
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.fr = {
+errRead:'Impossible de lire la réponse',
+errTimeout:'Délai dépassé ({s} s)',
+errNoFetch:'Ce navigateur ne peut pas utiliser fetch',
+errNoTle:'Aucune donnée d’orbite',
+errBadTle:'Impossible de lire les données d’orbite',
+errCalcTle:'Les données d’orbite ne permettent pas le calcul',
+skyAria:'Schéma du trajet de l’ISS dans le ciel',
+blogLink:'À propos de cette page (blog en japonais)',
 issName:'Station spatiale internationale',
 heading:'Cap',
 fixOrbit:'Correction d’orbite',
@@ -2728,6 +2788,14 @@ geoNone:'Cet appareil ne peut pas fournir votre position.', geoFail:'Impossible 
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.de = {
+errRead:'Antwort konnte nicht gelesen werden',
+errTimeout:'Zeitüberschreitung ({s} s)',
+errNoFetch:'Dieser Browser kann fetch nicht verwenden',
+errNoTle:'Keine Bahndaten',
+errBadTle:'Bahndaten konnten nicht gelesen werden',
+errCalcTle:'Mit den Bahndaten ist keine Berechnung möglich',
+skyAria:'Diagramm der ISS-Bahn am Himmel',
+blogLink:'Über diese Seite (japanischer Blog)',
 issName:'Internationale Raumstation',
 heading:'Kurs',
 fixOrbit:'Bahnkorrektur',
@@ -2810,6 +2878,14 @@ dateFmt:'{w}, {d}.{m}. {h}:{i}'
 };
 
 I18N.pt = {
+errRead:'Não foi possível ler a resposta',
+errTimeout:'Tempo esgotado ({s} s)',
+errNoFetch:'Este navegador não pode usar fetch',
+errNoTle:'Sem dados de órbita',
+errBadTle:'Não foi possível ler os dados de órbita',
+errCalcTle:'Não é possível calcular com os dados de órbita',
+skyAria:'Gráfico do percurso da ISS pelo céu',
+blogLink:'Sobre esta página (blog em japonês)',
 issName:'Estação Espacial Internacional',
 heading:'Rumo',
 fixOrbit:'Correção de órbita',
@@ -2891,6 +2967,14 @@ geoNone:'Este dispositivo não consegue fornecer sua localização.', geoFail:'N
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.it = {
+errRead:'Impossibile leggere la risposta',
+errTimeout:'Tempo scaduto ({s} s)',
+errNoFetch:'Questo browser non può usare fetch',
+errNoTle:'Nessun dato orbitale',
+errBadTle:'Impossibile leggere i dati orbitali',
+errCalcTle:'Non è possibile calcolare con i dati orbitali',
+skyAria:'Grafico del percorso della ISS nel cielo',
+blogLink:'Informazioni su questa pagina (blog in giapponese)',
 issName:'Stazione Spaziale Internazionale',
 heading:'Rotta',
 fixOrbit:'Correzione d’orbita',
@@ -2972,6 +3056,14 @@ geoNone:'Questo dispositivo non può fornire la tua posizione.', geoFail:'Imposs
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.nl = {
+errRead:'Kan het antwoord niet lezen',
+errTimeout:'Time-out ({s} s)',
+errNoFetch:'Deze browser kan fetch niet gebruiken',
+errNoTle:'Geen baangegevens',
+errBadTle:'Kan de baangegevens niet lezen',
+errCalcTle:'Rekenen met de baangegevens lukt niet',
+skyAria:'Schema van de route van het ISS langs de hemel',
+blogLink:'Over deze pagina (Japanse blog)',
 issName:'Internationaal Ruimtestation',
 heading:'Koers',
 fixOrbit:'Baancorrectie',
@@ -3053,6 +3145,14 @@ geoNone:'Dit apparaat kan je locatie niet geven.', geoFail:'Je locatie kon niet 
 dateFmt:'{w} {d}-{m} {h}:{i}'
 };
 I18N.sv = {
+errRead:'Kunde inte läsa svaret',
+errTimeout:'Tidsgränsen överskreds ({s} s)',
+errNoFetch:'Den här webbläsaren kan inte använda fetch',
+errNoTle:'Inga bandata',
+errBadTle:'Kunde inte läsa bandata',
+errCalcTle:'Det går inte att räkna med bandata',
+skyAria:'Diagram över ISS väg över himlen',
+blogLink:'Om den här sidan (japansk blogg)',
 issName:'Internationella rymdstationen',
 heading:'Kurs',
 fixOrbit:'Banjustering',
@@ -3134,6 +3234,14 @@ geoNone:'Den här enheten kan inte ange din plats.', geoFail:'Kunde inte hämta 
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.pl = {
+errRead:'Nie można odczytać odpowiedzi',
+errTimeout:'Przekroczono czas ({s} s)',
+errNoFetch:'Ta przeglądarka nie obsługuje fetch',
+errNoTle:'Brak danych orbity',
+errBadTle:'Nie można odczytać danych orbity',
+errCalcTle:'Nie można obliczyć na podstawie danych orbity',
+skyAria:'Wykres drogi ISS po niebie',
+blogLink:'O tej stronie (blog po japońsku)',
 issName:'Międzynarodowa Stacja Kosmiczna',
 heading:'Kurs',
 fixOrbit:'Korekta orbity',
@@ -3216,6 +3324,14 @@ dateFmt:'{w} {d}.{m} {h}:{i}'
 };
 
 I18N.hu = {
+errRead:'A válasz nem olvasható',
+errTimeout:'Időtúllépés ({s} mp)',
+errNoFetch:'Ez a böngésző nem tudja használni a fetch-et',
+errNoTle:'Nincs pályaadat',
+errBadTle:'A pályaadatok nem olvashatók',
+errCalcTle:'A pályaadatokkal nem lehet számolni',
+skyAria:'Az ISS égi útjának ábrája',
+blogLink:'Erről az oldalról (japán blog)',
 issName:'Nemzetközi Űrállomás',
 heading:'Haladási irány',
 fixOrbit:'Pályakorrekció',
@@ -3297,6 +3413,14 @@ geoNone:'Ez az eszköz nem tudja megadni a helyzetedet.', geoFail:'Nem sikerült
 dateFmt:'{m}. {d}. ({w}) {h}:{i}'
 };
 I18N.el = {
+errRead:'Δεν ήταν δυνατή η ανάγνωση της απάντησης',
+errTimeout:'Λήξη χρόνου ({s} δευτ.)',
+errNoFetch:'Αυτό το πρόγραμμα περιήγησης δεν μπορεί να χρησιμοποιήσει το fetch',
+errNoTle:'Δεν υπάρχουν δεδομένα τροχιάς',
+errBadTle:'Δεν ήταν δυνατή η ανάγνωση των δεδομένων τροχιάς',
+errCalcTle:'Δεν είναι δυνατός ο υπολογισμός με τα δεδομένα τροχιάς',
+skyAria:'Διάγραμμα της διαδρομής του ISS στον ουρανό',
+blogLink:'Σχετικά με αυτή τη σελίδα (ιστολόγιο στα ιαπωνικά)',
 issName:'Διεθνής Διαστημικός Σταθμός',
 heading:'Πορεία',
 fixOrbit:'Διόρθωση τροχιάς',
@@ -3378,6 +3502,14 @@ geoNone:'Αυτή η συσκευή δεν μπορεί να δώσει τη θ�
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.tr = {
+errRead:'Yanıt okunamadı',
+errTimeout:'Zaman aşımı ({s} sn)',
+errNoFetch:'Bu tarayıcı fetch kullanamıyor',
+errNoTle:'Yörünge verisi yok',
+errBadTle:'Yörünge verisi okunamadı',
+errCalcTle:'Yörünge verisiyle hesaplama yapılamıyor',
+skyAria:'ISS’nin gökyüzündeki yolunun çizimi',
+blogLink:'Bu sayfa hakkında (Japonca blog)',
 issName:'Uluslararası Uzay İstasyonu',
 heading:'Gidiş yönü',
 fixOrbit:'Yörünge düzeltmesi',
@@ -3459,6 +3591,14 @@ geoNone:'Bu cihaz konumunuzu veremiyor.', geoFail:'Konumunuz alınamadı. Taray�
 dateFmt:'{w} {d}.{m} {h}:{i}'
 };
 I18N.ru = {
+errRead:'Не удалось прочитать ответ',
+errTimeout:'Превышено время ожидания ({s} с)',
+errNoFetch:'Этот браузер не поддерживает fetch',
+errNoTle:'Нет данных об орбите',
+errBadTle:'Не удалось прочитать данные об орбите',
+errCalcTle:'По этим данным об орбите расчёт невозможен',
+skyAria:'Схема пути МКС по небу',
+blogLink:'Об этой странице (блог на японском)',
 issName:'Международная космическая станция',
 heading:'Курс',
 fixOrbit:'Коррекция орбиты',
@@ -3540,6 +3680,14 @@ geoNone:'Это устройство не может определить ваш
 dateFmt:'{w} {d}.{m} {h}:{i}'
 };
 I18N.uk = {
+errRead:'Не вдалося прочитати відповідь',
+errTimeout:'Перевищено час очікування ({s} с)',
+errNoFetch:'Цей браузер не підтримує fetch',
+errNoTle:'Немає даних про орбіту',
+errBadTle:'Не вдалося прочитати дані про орбіту',
+errCalcTle:'За цими даними про орбіту розрахунок неможливий',
+skyAria:'Схема шляху МКС по небу',
+blogLink:'Про цю сторінку (блог японською)',
 issName:'Міжнародна космічна станція',
 heading:'Курс',
 fixOrbit:'Корекція орбіти',
@@ -3622,6 +3770,14 @@ dateFmt:'{w} {d}.{m} {h}:{i}'
 };
 
 I18N.ar = {
+errRead:'تعذّرت قراءة الاستجابة',
+errTimeout:'انتهت المهلة ({s} ثانية)',
+errNoFetch:'هذا المتصفح لا يدعم fetch',
+errNoTle:'لا توجد بيانات مدار',
+errBadTle:'تعذّرت قراءة بيانات المدار',
+errCalcTle:'لا يمكن الحساب ببيانات المدار',
+skyAria:'رسم لمسار محطة الفضاء في السماء',
+blogLink:'عن هذه الصفحة (مدونة باليابانية)',
 issName:'محطة الفضاء الدولية',
 heading:'اتجاه الحركة',
 fixOrbit:'تصحيح المدار',
@@ -3703,6 +3859,14 @@ geoNone:'لا يستطيع هذا الجهاز تحديد موقعك.', geoFail:
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.he = {
+errRead:'לא ניתן לקרוא את התגובה',
+errTimeout:'תם הזמן ({s} שניות)',
+errNoFetch:'הדפדפן הזה אינו תומך ב-fetch',
+errNoTle:'אין נתוני מסלול',
+errBadTle:'לא ניתן לקרוא את נתוני המסלול',
+errCalcTle:'לא ניתן לחשב עם נתוני המסלול',
+skyAria:'תרשים מסלול תחנת החלל בשמיים',
+blogLink:'על הדף הזה (בלוג ביפנית)',
 issName:'תחנת החלל הבינלאומית',
 heading:'כיוון תנועה',
 fixOrbit:'תיקון מסלול',
@@ -3784,6 +3948,14 @@ geoNone:'המכשיר הזה לא יכול לספק את מיקומך.', geoFail
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.fa = {
+errRead:'پاسخ قابل خواندن نبود',
+errTimeout:'زمان به پایان رسید ({s} ثانیه)',
+errNoFetch:'این مرورگر از fetch پشتیبانی نمی‌کند',
+errNoTle:'داده مداری وجود ندارد',
+errBadTle:'داده مداری قابل خواندن نبود',
+errCalcTle:'با داده مداری نمی‌توان محاسبه کرد',
+skyAria:'نمودار مسیر ایستگاه فضایی در آسمان',
+blogLink:'درباره این صفحه (وبلاگ ژاپنی)',
 issName:'ایستگاه فضایی بین‌المللی',
 heading:'جهت حرکت',
 fixOrbit:'اصلاح مدار',
@@ -3865,6 +4037,14 @@ geoNone:'این دستگاه نمی‌تواند موقعیت شما را بده
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.ur = {
+errRead:'جواب پڑھا نہیں جا سکا',
+errTimeout:'وقت ختم ({s} سیکنڈ)',
+errNoFetch:'یہ براؤزر fetch استعمال نہیں کر سکتا',
+errNoTle:'مدار کا ڈیٹا موجود نہیں',
+errBadTle:'مدار کا ڈیٹا پڑھا نہیں جا سکا',
+errCalcTle:'مدار کے ڈیٹا سے حساب نہیں ہو سکتا',
+skyAria:'آسمان میں خلائی اسٹیشن کے راستے کا خاکہ',
+blogLink:'اس صفحے کے بارے میں (جاپانی بلاگ)',
 issName:'بین الاقوامی خلائی اسٹیشن',
 heading:'سمتِ رفتار',
 fixOrbit:'مدار کی درستگی',
@@ -3947,6 +4127,14 @@ dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 
 I18N.hi = {
+errRead:'उत्तर पढ़ा नहीं जा सका',
+errTimeout:'समय समाप्त ({s} सेकंड)',
+errNoFetch:'यह ब्राउज़र fetch का उपयोग नहीं कर सकता',
+errNoTle:'कक्षा का डेटा नहीं है',
+errBadTle:'कक्षा का डेटा पढ़ा नहीं जा सका',
+errCalcTle:'कक्षा के डेटा से गणना नहीं हो सकी',
+skyAria:'आकाश में ISS के मार्ग का चित्र',
+blogLink:'इस पेज के बारे में (जापानी ब्लॉग)',
 issName:'अंतर्राष्ट्रीय अंतरिक्ष स्टेशन',
 heading:'जाने की दिशा',
 fixOrbit:'कक्षा सुधार',
@@ -4028,6 +4216,14 @@ geoNone:'यह उपकरण आपका स्थान नहीं दे
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.bn = {
+errRead:'উত্তর পড়া যায়নি',
+errTimeout:'সময় শেষ ({s} সেকেন্ড)',
+errNoFetch:'এই ব্রাউজার fetch ব্যবহার করতে পারে না',
+errNoTle:'কক্ষপথের তথ্য নেই',
+errBadTle:'কক্ষপথের তথ্য পড়া যায়নি',
+errCalcTle:'কক্ষপথের তথ্য দিয়ে হিসাব করা যায়নি',
+skyAria:'আকাশে ISS-এর পথের চিত্র',
+blogLink:'এই পেজ সম্পর্কে (জাপানি ব্লগ)',
 issName:'আন্তর্জাতিক মহাকাশ স্টেশন',
 heading:'চলার দিক',
 fixOrbit:'কক্ষপথ সংশোধন',
@@ -4109,6 +4305,14 @@ geoNone:'এই যন্ত্র আপনার অবস্থান দি�
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.id = {
+errRead:'Respons tidak dapat dibaca',
+errTimeout:'Waktu habis ({s} detik)',
+errNoFetch:'Peramban ini tidak dapat memakai fetch',
+errNoTle:'Tidak ada data orbit',
+errBadTle:'Data orbit tidak dapat dibaca',
+errCalcTle:'Data orbit tidak bisa dipakai untuk menghitung',
+skyAria:'Diagram jalur ISS di langit',
+blogLink:'Tentang halaman ini (blog bahasa Jepang)',
 issName:'Stasiun Luar Angkasa Internasional',
 heading:'Arah gerak',
 fixOrbit:'Koreksi orbit',
@@ -4190,6 +4394,14 @@ geoNone:'Perangkat ini tidak dapat memberikan lokasi Anda.', geoFail:'Lokasi And
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.vi = {
+errRead:'Không đọc được phản hồi',
+errTimeout:'Hết thời gian chờ ({s} giây)',
+errNoFetch:'Trình duyệt này không dùng được fetch',
+errNoTle:'Không có dữ liệu quỹ đạo',
+errBadTle:'Không đọc được dữ liệu quỹ đạo',
+errCalcTle:'Không thể tính toán với dữ liệu quỹ đạo',
+skyAria:'Sơ đồ đường đi của ISS trên bầu trời',
+blogLink:'Giới thiệu về trang này (blog tiếng Nhật)',
 issName:'Trạm Vũ trụ Quốc tế',
 heading:'Hướng di chuyển',
 fixOrbit:'Hiệu chỉnh quỹ đạo',
@@ -4284,7 +4496,8 @@ window.addEventListener('load', setHdrH);
 function applyLang(){
   // ページ下の説明文は、日本語のときだけ日本語、それ以外は英語にする
   if (document.body) document.body.dataset.doc = (LANG === 'ja') ? 'ja' : 'en';
-  document.documentElement.lang = LANG;
+  // lang は正しい書き方にする。zht のような独自の記号だと読み上げソフトに伝わらない。
+  document.documentElement.lang = langDef().loc;
   document.documentElement.dir = isRtl() ? 'rtl' : 'ltr';
   const base = I18N.ja || {};
   document.querySelectorAll('[data-t]').forEach(el => {
@@ -5175,14 +5388,14 @@ function showGhostCard(x, y){
   html += row(T('speed'), fmtNum(a.vel, 0) + ' km/h');
   html += row(T('perSecLab'), T('perSecVal', {v: fmtNum(a.vel / 3600, 1)}));
   if (d.heading !== null)
-    html += row(T('heading'), directionName(d.heading) + ' (' + Math.round(d.heading) + '\u00B0)');
+    html += row(T('heading'), directionName(d.heading) + ' (' + degText(d.heading) + '\u00B0)');
   html += row(T('dayNight'), visibilityText(a.vis, a.lon, d.t));
   html += row(T('ghostGround'), groundName(a.lat, a.lon));
   html += '<hr>';
   html += '<div class="r"><span>' + T('toPlace', {p: base.name || T('legBase')}) + '</span><span></span></div>';
   html += row(T('straightDist'), fmtNum(d.straight, 0) + ' km');
   html += row(T('groundDist'), fmtNum(d.ground, 0) + ' km');
-  html += row(T('dirTo'), directionName(d.az) + ' (' + Math.round(d.az) + '\u00B0)');
+  html += row(T('dirTo'), directionName(d.az) + ' (' + degText(d.az) + '\u00B0)');
   html += row(T('skyNow'), T('elevShort', {d: Math.max(0, Math.round(d.el))}));
   html += distNote();
   card.innerHTML = html;
@@ -5306,7 +5519,7 @@ function showIssCard(x, y){
   html += row(T('altitude'), fmtNum(latest.alt, 1) + ' km');
   html += row(T('speed'), fmtNum(latest.vel, 0) + ' km/h');
   html += row(T('perSecLab'), T('perSecVal', {v: fmtNum(latest.vel / 3600, 1)}));
-  if (d) html += row(T('heading'), directionName(d.heading) + ' (' + Math.round(d.heading) + '°)');
+  if (d) html += row(T('heading'), directionName(d.heading) + ' (' + degText(d.heading) + '°)');
   html += row(T('dayNight'), visibilityText(latest.vis, latest.lon,
     latest.timestamp ? latest.timestamp * 1000 : realNow()));
   html += row(T('groundNow'), groundName(latest.lat, latest.lon));
@@ -5402,14 +5615,14 @@ async function loadTle(){
   try{
     if (typeof satellite === 'undefined'){ passState = 'nolib'; renderPasses(); return; }
     const d = await queuedFetch(API + '/tles');
-    if (!d || !d.line1 || !d.line2) throw new Error('TLEなし');
+    if (!d || !d.line1 || !d.line2) throw new Error(T('errNoTle'));
     const l1 = String(d.line1).trim(), l2 = String(d.line2).trim();
     const rec = satellite.twoline2satrec(l1, l2);
-    if (rec.error) throw new Error('TLEが読めません');
+    if (rec.error) throw new Error(T('errBadTle'));
     const t0 = realNow();
     const epochMs = tleEpochMs(l1);
     // 読めただけでは当てにならない。実際に位置と速度を出してみて確かめる
-    if (!tleUsable(rec, epochMs, t0)) throw new Error('TLEの中身が計算できません');
+    if (!tleUsable(rec, epochMs, t0)) throw new Error(T('errCalcTle'));
     const before = recSnapshot(satrec, t0);        // 古いデータでの高さ・方角
     tle = {l1: l1, l2: l2, epochMs: epochMs};
     satrec = rec;
@@ -5496,10 +5709,15 @@ function buildPassPath(p){
   const step = 15000;                       // 15秒ごと
   const lead = 900000;                      // 前後15分ぶんは細い線にして、進む向きを見せる
   const pts = [];
-  for (let t = p.start - lead; t <= p.end + lead; t += step){
+  const add = t => {
     const g = computeLocal(t);
     if (g) pts.push({t: t, lat: g.lat, lon: g.lon, inside: (t >= p.start && t <= p.end)});
-  }
+  };
+  for (let t = p.start - lead; t <= p.end + lead; t += step) add(t);
+  // 15秒きざみだけでは、始まり・いちばん高い所・終わりがきざみの間に落ちるので、
+  // 線がそこで最大15秒ぶん途切れる。その3つの時刻も点に加え、時刻の順に並べ直す。
+  [p.start, p.peak.t, p.end].forEach(add);
+  pts.sort((x, y) => x.t - y.t);
   const at = ms => { const g = computeLocal(ms); return g ? {lat: g.lat, lon: g.lon, foot: g.foot} : null; };
   const peak = at(p.peak.t);
   if (peak) peak.label = fmtHm(p.peak.t);          // 分身のそばに出す時刻
@@ -5868,7 +6086,7 @@ function updateRelative(){
   const bearing = bearingDeg(base.lat, base.lon, latest.lat, latest.lon);
   // 表示するのは「自分からISSまでのまっすぐな距離」。高さがあるぶん、地上の距離とは違う。
   $('dist').textContent = fmtNum(slantKm(dist, latest.alt != null ? latest.alt : 420), 0) + ' km';
-  $('dir').textContent = directionName(bearing) + '(' + Math.round(bearing) + '°)';
+  $('dir').textContent = directionName(bearing) + '(' + degText(bearing) + '°)';
 
   if (prevDist !== null && Math.abs(dist - prevDist) > 0.5){
     $('trend').textContent = dist < prevDist ? T('approaching') : T('receding');
