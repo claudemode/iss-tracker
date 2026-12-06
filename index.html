@@ -803,7 +803,9 @@ svg.leaflet-image-layer.leaflet-interactive path {
   #doc{flex:0 0 auto}
   #mapWrap{position:absolute;inset:0;min-height:300px}
   #map{position:absolute;inset:0;background:#070d18}
-  #globe{position:absolute;inset:0;width:100%;height:100%;display:none;background:#070d18;cursor:grab;touch-action:none}
+  /* 縦になぞったときはページのスクロールをブラウザにまかせる(none だと指1本では動かせない)。
+     横になぞり始めたときは、そのまま地球儀を回す。 */
+  #globe{position:absolute;inset:0;width:100%;height:100%;display:none;background:#070d18;cursor:grab;touch-action:pan-y}
   #globe.on{display:block}
   #globe.drag{cursor:grabbing}
   #globeHint{display:none;position:absolute;left:10px;bottom:10px;font-size:.74rem;color:var(--sub);
@@ -1058,16 +1060,19 @@ svg.leaflet-image-layer.leaflet-interactive path {
   /* スマホの横向きなど、高さの足りない画面 */
   /* 画面がとても小さいとき(横向きの小型機など)は、数字の欄を1列にして文字を読めるようにする */
   @media (max-width:470px) and (max-height:560px){
-    aside{width:min(270px,62%)}
     aside .grid2{grid-template-columns:1fr}
   }
   @media (max-height:520px){
     header{padding:6px 12px}
     header h1{font-size:.98rem}
-    aside{top:8px;bottom:8px;left:8px;padding:8px;width:clamp(200px,44%,270px)}
     #mapBtns{right:8px;top:8px;gap:6px}
     #mapPanels{right:52px;top:8px;max-height:calc(100% - 16px)}
     #mapBtns button{width:36px!important;height:36px!important;font-size:1rem}
+  }
+  /* 情報欄の位置と幅を詰めるのは、地図に重ねている広い画面のときだけ。
+     狭い画面では地図の下に並べる作りなので、ここで幅を270pxにすると細い柱になってしまう。 */
+  @media (max-height:520px) and (min-width:821px){
+    aside{top:8px;bottom:8px;left:8px;padding:8px;width:clamp(200px,44%,270px)}
   }
   /* スマホのアドレス欄で高さが変わる機種に合わせる(使える端末だけ効く) */
   @supports (height:100dvh){
@@ -1075,6 +1080,10 @@ svg.leaflet-image-layer.leaflet-interactive path {
   }
 
   /* ========== ページ下の説明文 ========== */
+  /* よそのページに枠(iframe)で埋められているときは、ページ下の説明文と広告枠を出さない。
+     ブログ側に同じ説明があり、広告も二重になってしまうため。
+     使っているものの出典は情報欄の下に出ているので、枠の中でも消えない。 */
+  html.framed #doc{display:none}
   #doc{background:#070d18;border-top:1px solid #1e3a5f;padding:34px 16px 48px;
     color:#dbe6f5;font-size:15px;line-height:1.85;-webkit-text-size-adjust:100%}
   .doc-inner{max-width:760px;margin:0 auto}
@@ -1280,7 +1289,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
           <span style="color:var(--sub)" data-t="licNote">各ライセンスの全文は、このファイルの先頭にそのまま入れてあります。</span>
         </div>
       </details>
-      © 加藤竹志
+      © 加藤竹志 (Takeshi Kato)
     </footer>
   </aside>
 </main>
@@ -1478,7 +1487,10 @@ function visibilityText(v, lon, ms){
 }
 function fmtNum(n, digits){
   if (n === null || n === undefined || !isFinite(n)) return '—';
-  return Number(n).toLocaleString('ja-JP', {minimumFractionDigits: digits, maximumFractionDigits: digits});
+  // 桁の区切りと小数点は言語ごとの書き方にする(ドイツ語なら 27.736,0 など)。
+  // 数字そのものは算用数字にそろえる。ほかの場所と混ざって読みにくくなるのを防ぐため。
+  return Number(n).toLocaleString(localeTag() + '-u-nu-latn',
+                                  {minimumFractionDigits: digits, maximumFractionDigits: digits});
 }
 /* ===PURE-END=== */
 
@@ -2179,6 +2191,7 @@ function T(k, vars){
 }
 
 I18N.ja = {
+geoFrame:'ブログの中（枠の中）では現在地を使えません。元のページを直接開くと使えます。',
 errRead:'応答を読み取れません',
 errTimeout:'時間切れ({s}秒)',
 errNoFetch:'このブラウザは fetch を使えません',
@@ -2267,6 +2280,7 @@ geoNone:'この端末では現在地を使えません。', geoFail:'現在地�
 dateFmt:'{m}/{d}({w}) {h}:{i}'
 };
 I18N.en = {
+geoFrame:'Your location cannot be used inside an embedded frame. Open the page directly instead.',
 errRead:'Could not read the response',
 errTimeout:'Timed out ({s} s)',
 errNoFetch:'This browser cannot use fetch',
@@ -2356,6 +2370,7 @@ dateFmt:'{w} {m}/{d} {h}:{i}'
 };
 
 I18N.zh = {
+geoFrame:'在嵌入的框架中无法使用当前位置。请直接打开原页面。',
 errRead:'无法读取响应',
 errTimeout:'超时（{s}秒）',
 errNoFetch:'此浏览器无法使用 fetch',
@@ -2440,6 +2455,7 @@ geoNone:'此设备无法提供当前位置。', geoFail:'无法获取当前位�
 dateFmt:'{m}/{d}({w}) {h}:{i}'
 };
 I18N.zht = {
+geoFrame:'在嵌入的框架中無法使用目前位置。請直接開啟原頁面。',
 errRead:'無法讀取回應',
 errTimeout:'逾時（{s}秒）',
 errNoFetch:'此瀏覽器無法使用 fetch',
@@ -2524,6 +2540,7 @@ geoNone:'此裝置無法提供當前位置。', geoFail:'無法獲取當前位�
 dateFmt:'{m}/{d}({w}) {h}:{i}'
 };
 I18N.ko = {
+geoFrame:'삽입된 프레임 안에서는 현재 위치를 쓸 수 없습니다. 원래 페이지를 직접 열어 주세요.',
 errRead:'응답을 읽을 수 없습니다',
 errTimeout:'시간 초과({s}초)',
 errNoFetch:'이 브라우저는 fetch를 사용할 수 없습니다',
@@ -2610,6 +2627,7 @@ geoNone:'이 기기에서는 현재 위치를 쓸 수 없습니다.', geoFail:'�
 dateFmt:'{m}/{d}({w}) {h}:{i}'
 };
 I18N.es = {
+geoFrame:'La ubicación no se puede usar dentro de un marco incrustado. Abre la página directamente.',
 errRead:'No se pudo leer la respuesta',
 errTimeout:'Tiempo agotado ({s} s)',
 errNoFetch:'Este navegador no puede usar fetch',
@@ -2699,6 +2717,7 @@ geoNone:'Este dispositivo no puede dar tu ubicación.', geoFail:'No se pudo obte
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.fr = {
+geoFrame:'La localisation ne fonctionne pas dans un cadre intégré. Ouvrez la page directement.',
 errRead:'Impossible de lire la réponse',
 errTimeout:'Délai dépassé ({s} s)',
 errNoFetch:'Ce navigateur ne peut pas utiliser fetch',
@@ -2788,6 +2807,7 @@ geoNone:'Cet appareil ne peut pas fournir votre position.', geoFail:'Impossible 
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.de = {
+geoFrame:'Der Standort lässt sich in einem eingebetteten Rahmen nicht nutzen. Öffne die Seite direkt.',
 errRead:'Antwort konnte nicht gelesen werden',
 errTimeout:'Zeitüberschreitung ({s} s)',
 errNoFetch:'Dieser Browser kann fetch nicht verwenden',
@@ -2878,6 +2898,7 @@ dateFmt:'{w}, {d}.{m}. {h}:{i}'
 };
 
 I18N.pt = {
+geoFrame:'A localização não funciona dentro de um quadro incorporado. Abra a página diretamente.',
 errRead:'Não foi possível ler a resposta',
 errTimeout:'Tempo esgotado ({s} s)',
 errNoFetch:'Este navegador não pode usar fetch',
@@ -2967,6 +2988,7 @@ geoNone:'Este dispositivo não consegue fornecer sua localização.', geoFail:'N
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.it = {
+geoFrame:'La posizione non è disponibile in un riquadro incorporato. Apri la pagina direttamente.',
 errRead:'Impossibile leggere la risposta',
 errTimeout:'Tempo scaduto ({s} s)',
 errNoFetch:'Questo browser non può usare fetch',
@@ -3056,6 +3078,7 @@ geoNone:'Questo dispositivo non può fornire la tua posizione.', geoFail:'Imposs
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.nl = {
+geoFrame:'Je locatie werkt niet in een ingesloten kader. Open de pagina direct.',
 errRead:'Kan het antwoord niet lezen',
 errTimeout:'Time-out ({s} s)',
 errNoFetch:'Deze browser kan fetch niet gebruiken',
@@ -3145,6 +3168,7 @@ geoNone:'Dit apparaat kan je locatie niet geven.', geoFail:'Je locatie kon niet 
 dateFmt:'{w} {d}-{m} {h}:{i}'
 };
 I18N.sv = {
+geoFrame:'Platsen kan inte användas i en inbäddad ram. Öppna sidan direkt.',
 errRead:'Kunde inte läsa svaret',
 errTimeout:'Tidsgränsen överskreds ({s} s)',
 errNoFetch:'Den här webbläsaren kan inte använda fetch',
@@ -3234,6 +3258,7 @@ geoNone:'Den här enheten kan inte ange din plats.', geoFail:'Kunde inte hämta 
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.pl = {
+geoFrame:'W osadzonej ramce nie można użyć lokalizacji. Otwórz stronę bezpośrednio.',
 errRead:'Nie można odczytać odpowiedzi',
 errTimeout:'Przekroczono czas ({s} s)',
 errNoFetch:'Ta przeglądarka nie obsługuje fetch',
@@ -3324,6 +3349,7 @@ dateFmt:'{w} {d}.{m} {h}:{i}'
 };
 
 I18N.hu = {
+geoFrame:'Beágyazott keretben nem használható a helyadat. Nyisd meg közvetlenül az oldalt.',
 errRead:'A válasz nem olvasható',
 errTimeout:'Időtúllépés ({s} mp)',
 errNoFetch:'Ez a böngésző nem tudja használni a fetch-et',
@@ -3413,6 +3439,7 @@ geoNone:'Ez az eszköz nem tudja megadni a helyzetedet.', geoFail:'Nem sikerült
 dateFmt:'{m}. {d}. ({w}) {h}:{i}'
 };
 I18N.el = {
+geoFrame:'Η τοποθεσία δεν λειτουργεί μέσα σε ενσωματωμένο πλαίσιο. Ανοίξτε τη σελίδα απευθείας.',
 errRead:'Δεν ήταν δυνατή η ανάγνωση της απάντησης',
 errTimeout:'Λήξη χρόνου ({s} δευτ.)',
 errNoFetch:'Αυτό το πρόγραμμα περιήγησης δεν μπορεί να χρησιμοποιήσει το fetch',
@@ -3502,6 +3529,7 @@ geoNone:'Αυτή η συσκευή δεν μπορεί να δώσει τη θ�
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.tr = {
+geoFrame:'Gömülü çerçeve içinde konum kullanılamaz. Sayfayı doğrudan açın.',
 errRead:'Yanıt okunamadı',
 errTimeout:'Zaman aşımı ({s} sn)',
 errNoFetch:'Bu tarayıcı fetch kullanamıyor',
@@ -3591,6 +3619,7 @@ geoNone:'Bu cihaz konumunuzu veremiyor.', geoFail:'Konumunuz alınamadı. Taray�
 dateFmt:'{w} {d}.{m} {h}:{i}'
 };
 I18N.ru = {
+geoFrame:'Во встроенном фрейме геолокация недоступна. Откройте страницу напрямую.',
 errRead:'Не удалось прочитать ответ',
 errTimeout:'Превышено время ожидания ({s} с)',
 errNoFetch:'Этот браузер не поддерживает fetch',
@@ -3680,6 +3709,7 @@ geoNone:'Это устройство не может определить ваш
 dateFmt:'{w} {d}.{m} {h}:{i}'
 };
 I18N.uk = {
+geoFrame:'У вбудованому фреймі геолокація недоступна. Відкрийте сторінку напряму.',
 errRead:'Не вдалося прочитати відповідь',
 errTimeout:'Перевищено час очікування ({s} с)',
 errNoFetch:'Цей браузер не підтримує fetch',
@@ -3770,6 +3800,7 @@ dateFmt:'{w} {d}.{m} {h}:{i}'
 };
 
 I18N.ar = {
+geoFrame:'لا يمكن استخدام الموقع داخل إطار مُضمَّن. افتح الصفحة مباشرة.',
 errRead:'تعذّرت قراءة الاستجابة',
 errTimeout:'انتهت المهلة ({s} ثانية)',
 errNoFetch:'هذا المتصفح لا يدعم fetch',
@@ -3859,6 +3890,7 @@ geoNone:'لا يستطيع هذا الجهاز تحديد موقعك.', geoFail:
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.he = {
+geoFrame:'לא ניתן להשתמש במיקום בתוך מסגרת מוטמעת. פתחו את הדף ישירות.',
 errRead:'לא ניתן לקרוא את התגובה',
 errTimeout:'תם הזמן ({s} שניות)',
 errNoFetch:'הדפדפן הזה אינו תומך ב-fetch',
@@ -3948,6 +3980,7 @@ geoNone:'המכשיר הזה לא יכול לספק את מיקומך.', geoFail
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.fa = {
+geoFrame:'در قاب جاسازی‌شده نمی‌توان از موقعیت استفاده کرد. صفحه را مستقیم باز کنید.',
 errRead:'پاسخ قابل خواندن نبود',
 errTimeout:'زمان به پایان رسید ({s} ثانیه)',
 errNoFetch:'این مرورگر از fetch پشتیبانی نمی‌کند',
@@ -4037,6 +4070,7 @@ geoNone:'این دستگاه نمی‌تواند موقعیت شما را بده
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.ur = {
+geoFrame:'ایمبیڈڈ فریم میں مقام استعمال نہیں ہو سکتا۔ صفحہ براہِ راست کھولیں۔',
 errRead:'جواب پڑھا نہیں جا سکا',
 errTimeout:'وقت ختم ({s} سیکنڈ)',
 errNoFetch:'یہ براؤزر fetch استعمال نہیں کر سکتا',
@@ -4127,6 +4161,7 @@ dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 
 I18N.hi = {
+geoFrame:'एम्बेडेड फ़्रेम में स्थान का उपयोग नहीं हो सकता। पेज सीधे खोलें।',
 errRead:'उत्तर पढ़ा नहीं जा सका',
 errTimeout:'समय समाप्त ({s} सेकंड)',
 errNoFetch:'यह ब्राउज़र fetch का उपयोग नहीं कर सकता',
@@ -4216,6 +4251,7 @@ geoNone:'यह उपकरण आपका स्थान नहीं दे
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.bn = {
+geoFrame:'এমবেড করা ফ্রেমে অবস্থান ব্যবহার করা যায় না। পেজটি সরাসরি খুলুন।',
 errRead:'উত্তর পড়া যায়নি',
 errTimeout:'সময় শেষ ({s} সেকেন্ড)',
 errNoFetch:'এই ব্রাউজার fetch ব্যবহার করতে পারে না',
@@ -4305,6 +4341,7 @@ geoNone:'এই যন্ত্র আপনার অবস্থান দি�
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.id = {
+geoFrame:'Lokasi tidak bisa dipakai di dalam frame tersemat. Buka halaman secara langsung.',
 errRead:'Respons tidak dapat dibaca',
 errTimeout:'Waktu habis ({s} detik)',
 errNoFetch:'Peramban ini tidak dapat memakai fetch',
@@ -4394,6 +4431,7 @@ geoNone:'Perangkat ini tidak dapat memberikan lokasi Anda.', geoFail:'Lokasi And
 dateFmt:'{w} {d}/{m} {h}:{i}'
 };
 I18N.vi = {
+geoFrame:'Không dùng được vị trí trong khung nhúng. Hãy mở trang trực tiếp.',
 errRead:'Không đọc được phản hồi',
 errTimeout:'Hết thời gian chờ ({s} giây)',
 errNoFetch:'Trình duyệt này không dùng được fetch',
@@ -5775,7 +5813,12 @@ function drawPassPath(){
 // 選んだ機会の「空の図」(上が北、左が東)
 function showSky(i){
   const p = passes[i];
-  if (!p){ $('skyWrap').style.display = 'none'; return; }
+  if (!p){
+    $('skyWrap').style.display = 'none';
+    const d0 = $('passDetail');      // 図を隠すときは説明文も消す。でないと文だけ残る
+    if (d0){ d0.innerHTML = ''; d0.style.display = 'none'; }
+    return;
+  }
   const R = 80;
   const xy = (az, el) => { const r = (90 - toDeg(el)) / 90 * R; return [100 - r * Math.sin(az), 100 - r * Math.cos(az)]; };
   let s = '';
@@ -6050,7 +6093,18 @@ function displayLoop(){
   const nowReal = Date.now();
   const dt = Math.min(2000, nowReal - lastRealT);   // タブを離れていた分は進めない
   lastRealT = nowReal;
-  if (timeSpeed !== 1) timeOffset += dt * (timeSpeed - 1);
+  if (timeSpeed !== 1){
+    timeOffset += dt * (timeSpeed - 1);
+    // つまみの範囲(12時間)を越えると、表示とつまみが食いちがう。端まで来たら止める。
+    const sl = $('timeSlider');
+    const lim = (sl && Number(sl.max) ? Number(sl.max) : 720) * 60000;
+    if (timeOffset > lim || timeOffset < -lim){
+      timeOffset = (timeOffset > 0) ? lim : -lim;
+      timeSpeed = 1;
+      const sp = $('timeSpeed'); if (sp) sp.value = '1';
+    }
+    if (sl) sl.value = String(Math.round(timeOffset / 60000));   // つまみも一緒に動かす
+  }
   const t = viewTime();
   // 道すじは、見ている時刻から2分以上ずれたら作り直す
   if (satrec && (trackCenter === null || Math.abs(t - trackCenter) > 120000)) buildTrackLocal(t);
@@ -6188,27 +6242,36 @@ function tick(){
 }
 
 /* ---------- くり返し取得 ---------- */
+// タブを切り替えるたびに poll() が呼ばれると、前の通信が終わる前に次が走り、
+// 呼び出しが何倍にも増えてしまう。通信中は入らないようにする。
+let polling = false;
 async function poll(){
+  if (polling) return;        // すでに取りに行っている最中。タイマーはそのままにしておく
+  polling = true;
   clearTimeout(timer);
   let ok = false;
   try{
-    const d = await queuedFetch(API + '?units=kilometers');
-    noteClock(d.timestamp);
-    applyData({lat:d.latitude, lon:d.longitude, alt:d.altitude, vel:d.velocity,
-               vis:d.visibility, foot:d.footprint, timestamp:d.timestamp, source:'main'});
-    failCount = 0; ok = true;
-  }catch(e){
-    failCount++;
-    if (failCount >= 3 && location.protocol !== 'https:'){
-      try{ applyData(await fetchBackup()); ok = true; }catch(e2){}
+    try{
+      const d = await queuedFetch(API + '?units=kilometers');
+      noteClock(d.timestamp);
+      applyData({lat:d.latitude, lon:d.longitude, alt:d.altitude, vel:d.velocity,
+                 vis:d.visibility, foot:d.footprint, timestamp:d.timestamp, source:'main'});
+      failCount = 0; ok = true;
+    }catch(e){
+      failCount++;
+      if (failCount >= 3 && location.protocol !== 'https:'){
+        try{ applyData(await fetchBackup()); ok = true; }catch(e2){}
+      }
     }
+    tick();
+    if (!tleLoading && Date.now() - lastTleAt > TLE_REFRESH_MS) loadTle();
+    // 道すじは軌道データから手元で作る。軌道データが取れなかったときだけAPIに聞く。
+    if (tleTried && !satrec && !trackLoading && Date.now() - lastTrackAt > TRACK_REFRESH_MS) loadTrack();
+  } finally {
+    // 途中で何が起きても、次の番は必ず入れておく
+    polling = false;
+    timer = setTimeout(poll, ok ? API_POLL_MS : Math.min(30000, 3000 * (1 + failCount)));
   }
-  tick();
-  if (!tleLoading && Date.now() - lastTleAt > TLE_REFRESH_MS) loadTle();
-  // 道すじは軌道データから手元で作る。軌道データが取れなかったときだけAPIに聞く。
-  if (tleTried && !satrec && !trackLoading && Date.now() - lastTrackAt > TRACK_REFRESH_MS) loadTrack();
-  const next = ok ? API_POLL_MS : Math.min(30000, 3000 * (1 + failCount));
-  timer = setTimeout(poll, next);
 }
 
 // 拡大・縮小はそのままで、ISSを画面の真ん中に持ってくる
@@ -6601,7 +6664,12 @@ function setupEvents(){
   }, 300));
   document.addEventListener('visibilitychange', () => {
     if (document.hidden){ clearTimeout(timer); clearTimeout(dispTimer); }
-    else { poll(); displayLoop(); }
+    else {
+      // 戻ってきたら新しい位置を取りにいく。ただし取ったばかりなら、少し待ってから。
+      const since = Date.now() - lastReqAt;
+      if (since >= 3000) poll(); else { clearTimeout(timer); timer = setTimeout(poll, 3000 - since); }
+      displayLoop();
+    }
   });
 }
 
@@ -6614,8 +6682,12 @@ function useGps(){
     baseFromGps = true;   // 先に立てる。setBase の中で保存するので、後ろだと保存に入らない
     // 次に開いたときも、都市の座標で上書きしないようにする
     setBase({name: T('hereNow'), lat: la, lon: lo});
-  }, () => {
-    alert(T('geoFail'));
+  }, err => {
+    // よそのページに枠(iframe)で埋められていると、親のページが許していないかぎり使えない。
+    // ふつうの「取得できません」では分からないので、別の案内を出す。
+    let framed = false;
+    try{ framed = (window.self !== window.top); }catch(e){ framed = true; }
+    alert((framed && err && err.code === 1) ? T('geoFrame') : T('geoFail'));
   }, {timeout:10000});
 }
 
@@ -6718,7 +6790,10 @@ start();
     }
   }, true);
 })();
-try{ if(window.self===window.top){ var __bl=document.getElementById('blogLink'); if(__bl) __bl.classList.add('on'); } }catch(e){}
+try{
+  if (window.self === window.top){ var __bl=document.getElementById('blogLink'); if(__bl) __bl.classList.add('on'); }
+  else { document.documentElement.classList.add('framed'); }
+}catch(e){ document.documentElement.classList.add('framed'); }   // 読めないときは枠の中とみなす
 </script>
 </body>
 </html>
