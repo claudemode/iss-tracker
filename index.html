@@ -5625,9 +5625,22 @@ function showDiag(){
   $('diagCard').className = 'card' + (serious ? ' bad' : '');
   const wasHidden = $('diagCard').style.display !== 'block';
   $('diagCard').style.display = 'block';
-  if (wasHidden && $('diagCard').scrollIntoView){
-    try{ $('diagCard').scrollIntoView({block:'nearest', behavior:'smooth'}); }catch(e){}
-  }
+  if (wasHidden) revealDiag();
+}
+// 診断を見える所まで動かす。ブログの記事の中では scrollIntoView を使わない
+// (外側の記事まで動いてしまうため)。このページの中だけを動かす。
+function revealDiag(){
+  try{
+    const card = $('diagCard');
+    if (window.self === window.top){ card.scrollIntoView({block:'nearest', behavior:'smooth'}); return; }
+    const panel = document.querySelector('aside');
+    const inPanel = /auto|scroll/.test(getComputedStyle(panel).overflowY);   // スマホの幅では、欄ではなくページ全体が動く
+    const c = card.getBoundingClientRect();
+    const b = inPanel ? panel.getBoundingClientRect() : {top:0, bottom:innerHeight};
+    const down = Math.min(c.bottom - b.bottom, c.top - b.top), up = c.top - b.top;
+    const d = down > 0 ? down : (up < 0 ? up : 0);
+    if (d) (inPanel ? panel : window).scrollBy({top:d, behavior:'smooth'});
+  }catch(e){}
 }
 function hideDiag(){
   if (!hasMap) showDiag();
